@@ -205,7 +205,7 @@
         <button data-aa="ultra"><b>Ultra</b><small>Max</small></button>
       </div>
       <h3>Phone compatibility</h3>
-      <p>Lower effects and scene density for weaker phones.</p>
+      <p>Streamlined visuals help keep things smooth on older phones.</p>
       <div class="seg two">
         <button data-phone="on"><b>On</b><small>Recommended</small></button>
         <button data-phone="off"><b>Off</b><small>Full effects</small></button>
@@ -272,8 +272,14 @@ import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const isMobile = matchMedia("(pointer: coarse)").matches;
+function readGraphicsChoice(key) {
+  try { return localStorage.getItem(key); } catch (e) { return null; }
+}
+function saveGraphicsChoice(key, value) {
+  try { localStorage.setItem(key, value); } catch (e) {}
+}
 let savedPhoneMode = "auto";
-try { savedPhoneMode = localStorage.getItem("odPhoneMode") || "auto"; } catch (e) {}
+savedPhoneMode = readGraphicsChoice("odPhoneMode") || savedPhoneMode;
 let phoneCompatibility = savedPhoneMode === "on" || (isMobile && savedPhoneMode !== "off");
 document.body.classList.toggle("pc", !isMobile);
 addEventListener("touchstart", () => document.body.classList.remove("pc"), { once: true }); // touch laptops
@@ -2364,6 +2370,8 @@ const AA_LEVELS = {
   high:   [2,    4, true],
   ultra:  [2.75, 8, true]
 };
+const savedAA = readGraphicsChoice("odAaLevel");
+const initialAA = Object.prototype.hasOwnProperty.call(AA_LEVELS, savedAA) ? savedAA : "medium";
 function setSmoothing(level) {
   currentAA = level;
   let [scale, samples, filter] = AA_LEVELS[level] || AA_LEVELS.medium;
@@ -2416,11 +2424,11 @@ function setSmoothing(level) {
     bloomPass.radius = 0.18;
   }
 }
-setSmoothing("medium");
+setSmoothing(initialAA);
 const settingsPanel = document.getElementById("settingsPanel");
 function setPhoneMode(enabled) {
   phoneCompatibility = enabled;
-  try { localStorage.setItem("odPhoneMode", enabled ? "on" : "off"); } catch (e) {}
+  saveGraphicsChoice("odPhoneMode", enabled ? "on" : "off");
   const supportsAO = !isMobile || innerWidth > 700;
   if (enabled && aoPass) {
     composer.removePass(aoPass);
@@ -2456,8 +2464,12 @@ for (const id of ["settingsClose", "settingsDone"]) document.getElementById(id).
 settingsPanel.onclick = e => { if (e.target === settingsPanel) settingsPanel.hidden = true; };
 for (const b of settingsPanel.querySelectorAll("[data-aa]")) b.onclick = () => {
   setSmoothing(b.dataset.aa);
+  saveGraphicsChoice("odAaLevel", b.dataset.aa);
   settingsPanel.querySelectorAll("[data-aa]").forEach(o => o.classList.toggle("active", o === b));
 };
+settingsPanel.querySelectorAll("[data-aa]").forEach(button => {
+  button.classList.toggle("active", button.dataset.aa === initialAA);
+});
 
 // =====================================================================
 // INPUT
