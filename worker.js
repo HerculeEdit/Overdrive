@@ -3,7 +3,7 @@ import { DurableObject } from "cloudflare:workers";
 import page from "./index.html"; // the game itself
 
 const MAX_PLAYERS = 16;
-const TIMEOUT = 8000; // a phone that stops talking this long has gone
+const TIMEOUT = 12000; // a phone that stops talking this long has gone
 const FIELDS = ["x", "y", "z", "yaw", "rx", "rz", "v", "st", "br", "li"];
 
 const cleanName = n => String(n || "").trim().slice(0, 16) || "Driver";
@@ -65,6 +65,11 @@ export class Room extends DurableObject {
     try { data = JSON.parse(message); } catch { return; }
     if (!me || !data) return;
     me.at = Date.now();
+    // an honest game sends about 100 messages per 10 seconds; cut off floods that would burn the allowance
+    const slot = Math.floor(me.at / 10000);
+    me.n = me.slot === slot ? me.n + 1 : 1;
+    me.slot = slot;
+    if (me.n > 400) return this.leave(ws, 4004, "too many messages");
     ws.serializeAttachment(me);
     if (data.t === "ping") {
       this.prune();
