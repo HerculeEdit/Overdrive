@@ -59,7 +59,7 @@ export class Room extends DurableObject {
   }
 
   webSocketMessage(ws, message) {
-    if (typeof message !== "string" || message.length > 400) return;
+    if (typeof message !== "string" || message.length > 9000) return;
     const me = ws.deserializeAttachment();
     let data;
     try { data = JSON.parse(message); } catch { return; }
@@ -82,10 +82,22 @@ export class Room extends DurableObject {
       ws.send(JSON.stringify({ t: "renamed", name }));
       return this.broadcast({ t: "name", id: me.id, name }, ws);
     }
+    // connection set-up between two phones: pass it to that one player only
+    if (data.t === "signal") return this.sendTo([data.to], { t: "signal", from: me.id, data: data.data });
     if (data.t !== "s" || !FIELDS.every(k => Number.isFinite(data[k]))) return;
     const out = { t: "s", id: me.id };
     for (const k of FIELDS) out[k] = data[k];
+    // positions only come through here for players who could not connect directly
+    if (Array.isArray(data.to)) return this.sendTo(data.to, out);
     this.broadcast(out, ws);
+  }
+
+  sendTo(ids, obj) {
+    const text = JSON.stringify(obj);
+    for (const p of this.players()) {
+      if (!ids.includes(p.me.id)) continue;
+      try { p.ws.send(text); } catch {}
+    }
   }
 
   webSocketClose(ws) { this.leave(ws); }
