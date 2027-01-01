@@ -140,6 +140,7 @@
     #settingsPanel .seg b { font-size: 16px; }
     #settingsPanel .seg small { font-size: 11px; opacity: 0.65; }
     #settingsPanel .seg button.active { background: linear-gradient(180deg, #ff2a2a, #9a0606); box-shadow: 0 4px 14px rgba(255,30,30,0.45); }
+    #settingsPanel .seg.two { grid-template-columns: repeat(2, 1fr); }
     #settingsDone { width: 100%; margin-top: 14px; padding: 11px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.08); font-weight: 800; letter-spacing: 3px; }
     #timeMenu { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 20; display: grid; grid-template-columns: repeat(2, 140px); gap: 8px; padding: 12px; border-radius: 16px; background: rgba(10,12,18,0.85); border: 1px solid rgba(255,255,255,0.18); }
     #timeMenu[hidden], body.hideui #timeMenu { display: none; }
@@ -203,6 +204,12 @@
         <button data-aa="high"><b>High</b><small>Sharp</small></button>
         <button data-aa="ultra"><b>Ultra</b><small>Max</small></button>
       </div>
+      <h3>Phone compatibility</h3>
+      <p>Lower effects and scene density for weaker phones.</p>
+      <div class="seg two">
+        <button data-phone="on"><b>On</b><small>Recommended</small></button>
+        <button data-phone="off"><b>Off</b><small>Full effects</small></button>
+      </div>
       <button id="settingsDone">DONE</button>
     </div>
   </div>
@@ -265,6 +272,9 @@ import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const isMobile = matchMedia("(pointer: coarse)").matches;
+let savedPhoneMode = "auto";
+try { savedPhoneMode = localStorage.getItem("odPhoneMode") || "auto"; } catch (e) {}
+let phoneCompatibility = savedPhoneMode === "on" || (isMobile && savedPhoneMode !== "off");
 document.body.classList.toggle("pc", !isMobile);
 addEventListener("touchstart", () => document.body.classList.remove("pc"), { once: true }); // touch laptops
 
@@ -496,7 +506,7 @@ scene.fog = new THREE.Fog(FOG_COLOR, 110, 290);
 
 const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.25, 900);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setPixelRatio(Math.min(devicePixelRatio, phoneCompatibility ? 0.75 : 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
@@ -522,6 +532,13 @@ reflectionRT.texture.generateMipmaps = false;
 
 let currentAA = "medium";
 function sizeReflectionRT() {
+  if (phoneCompatibility) {
+    reflectionRT.setSize(
+      Math.max(128, Math.floor(innerWidth * 0.16)),
+      Math.max(128, Math.floor(innerHeight * 0.16))
+    );
+    return;
+  }
   let s = isMobile ? 0.35 : 0.5;
   if (currentAA === "ultra") s = isMobile ? 0.7 : 0.9;
   else if (currentAA === "high") s = isMobile ? 0.5 : 0.7;
@@ -613,7 +630,7 @@ const hemi = new THREE.HemisphereLight(0xc8dcff, 0x8a7d68, 0.55);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffd8a0, 2.8);
 sun.castShadow = true;
-sun.shadow.mapSize.set(isMobile ? 1024 : 2048, isMobile ? 1024 : 2048);
+sun.shadow.mapSize.set(phoneCompatibility ? 512 : (isMobile ? 1024 : 2048), phoneCompatibility ? 512 : (isMobile ? 1024 : 2048));
 sun.shadow.bias = -0.0002;
 sun.shadow.normalBias = 0.045;
 Object.assign(sun.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 10, far: 220 });
@@ -1192,6 +1209,7 @@ const headConeMat = new THREE.ShaderMaterial({
 // TRAFFIC
 // =====================================================================
 const TRAFFIC_COUNT = MP ? 0 : isMobile ? 10 : 20; // online, the other players are the traffic
+let trafficLimit = phoneCompatibility ? Math.min(6, TRAFFIC_COUNT) : TRAFFIC_COUNT;
 const trafficCars = [];
 const trafficColors = [0xe8e8e8, 0x1a1a1a, 0x8a9099, 0x1e4f9c, 0xd4a017, 0x2e7d32, 0x6a1b9a, 0xd35400, 0x00838f, 0x9e9e9e];
 const trafficBodyMats = trafficColors.map(c => new THREE.MeshPhysicalMaterial({
@@ -1231,7 +1249,9 @@ function trySpawnTraffic(tc, minDist, maxDist) {
     const d2 = dx * dx + dz * dz;
     if (d2 < minDist * minDist || d2 > maxDist * maxDist || !inCity(x, z)) continue;
     let clash = false;
-    for (const o of trafficCars) {
+    for (let i = 0; i < trafficLimit; i++) {
+      const o = trafficCars[i];
+      if (!o) continue;
       if (o === tc) continue;
       const ox = o.group.position.x - x, oz = o.group.position.z - z;
       if (ox * ox + oz * oz < 14 * 14) { clash = true; break; }
@@ -1302,6 +1322,7 @@ function updateTraffic(dt, now) {
   for (let i = 0; i < trafficCars.length; i++) {
     const tc = trafficCars[i];
     const g = tc.group;
+    if (i >= trafficLimit) { g.visible = false; continue; }
     const dx = g.position.x - px, dz = g.position.z - pz;
     const dist2 = dx * dx + dz * dz;
     if (dist2 > 230 * 230) {
@@ -1316,7 +1337,7 @@ function updateTraffic(dt, now) {
     const before = tc.speed;
     let blocked = false;
     const hx = -Math.sin(g.rotation.y), hz = -Math.cos(g.rotation.y);
-    for (let j = 0; j < trafficCars.length && !blocked; j++) {
+    for (let j = 0; j < trafficLimit && !blocked; j++) {
       if (j === i) continue;
       const o = trafficCars[j];
       const rx = o.group.position.x - g.position.x, rz = o.group.position.z - g.position.z;
@@ -1388,7 +1409,7 @@ function updateTraffic(dt, now) {
     tc.headGlow.opacity = dark ? 0.8 : 0;
     if (dist2 < 45 * 45) splashFrom(g.position, heading, dirX * tc.speed, dirZ * tc.speed);
 
-    for (let j = 0; j < trafficCars.length; j++) { // solid bodies
+    for (let j = 0; j < trafficLimit; j++) { // solid bodies
       if (j === i) continue;
       const o = trafficCars[j].group;
       const h = carHit(g.position.x, g.position.z, g.rotation.y, o.position.x, o.position.z, o.rotation.y);
@@ -1566,7 +1587,7 @@ function makeTile(park) {
 
   // Road surface: subdivided plane so the vertex shader can actually displace it.
   {
-    const SEG = isMobile ? 32 : 48;
+    const SEG = phoneCompatibility ? 16 : isMobile ? 32 : 48;
     const g = new THREE.PlaneGeometry(80, 80, SEG, SEG);
     g.rotateX(-Math.PI / 2);
     add(road, g, 0, 0, 0);
@@ -2310,13 +2331,18 @@ function updateSparks(dt) {
 // =====================================================================
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-if (!isMobile || innerWidth > 700) {
+let aoPass = null;
+function createAOPass() {
   const ao = new GTAOPass(scene, camera, innerWidth, innerHeight), hideBase = ao.overrideVisibility.bind(ao);
-  ao.overrideVisibility = () => { // see-through and GPU-animated meshes must not cast ambient shadows
+  ao.overrideVisibility = () => {
     hideBase();
     scene.traverse(o => { if (o.isSprite || o.isMesh && (o.material.transparent || o.material.alphaTest > 0 || o.geometry.isInstancedBufferGeometry)) o.visible = false; });
   };
-  composer.addPass(ao);
+  return ao;
+}
+if (!phoneCompatibility && (!isMobile || innerWidth > 700)) {
+  aoPass = createAOPass();
+  composer.addPass(aoPass);
 }
 
 const bloomPass = new UnrealBloomPass(
@@ -2340,7 +2366,12 @@ const AA_LEVELS = {
 };
 function setSmoothing(level) {
   currentAA = level;
-  const [scale, samples, filter] = AA_LEVELS[level] || AA_LEVELS.medium;
+  let [scale, samples, filter] = AA_LEVELS[level] || AA_LEVELS.medium;
+  if (phoneCompatibility) {
+    scale = 0.75;
+    samples = 0;
+    filter = false;
+  }
   const ratio = Math.min(devicePixelRatio, scale);
   for (const rt of [composer.renderTarget1, composer.renderTarget2]) { rt.samples = samples; rt.dispose(); }
   renderer.setPixelRatio(ratio);
@@ -2351,7 +2382,7 @@ function setSmoothing(level) {
   // Ultra / High quality boosts — Ultra aims for more real-life look
   const ultra = level === "ultra";
   const high = level === "high" || ultra;
-  const shadowRes = ultra ? 4096 : (high ? 2048 : (isMobile ? 1024 : 2048));
+  const shadowRes = phoneCompatibility ? 512 : ultra ? 4096 : (high ? 2048 : (isMobile ? 1024 : 2048));
   sun.shadow.mapSize.set(shadowRes, shadowRes);
   if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
   sizeReflectionRT();
@@ -2380,9 +2411,46 @@ function setSmoothing(level) {
     bloomPass.radius = 0.26;
     renderer.toneMappingExposure = 1.05;
   }
+  if (phoneCompatibility) {
+    bloomPass.strength = 0.12;
+    bloomPass.radius = 0.18;
+  }
 }
 setSmoothing("medium");
 const settingsPanel = document.getElementById("settingsPanel");
+function setPhoneMode(enabled) {
+  phoneCompatibility = enabled;
+  try { localStorage.setItem("odPhoneMode", enabled ? "on" : "off"); } catch (e) {}
+  const supportsAO = !isMobile || innerWidth > 700;
+  if (enabled && aoPass) {
+    composer.removePass(aoPass);
+  } else if (!enabled && supportsAO && !aoPass) {
+    aoPass = createAOPass();
+    composer.insertPass(aoPass, 1);
+  } else if (!enabled && supportsAO && !composer.passes.includes(aoPass)) {
+    composer.insertPass(aoPass, 1);
+  }
+  setSmoothing(currentAA);
+  trafficLimit = enabled ? Math.min(6, TRAFFIC_COUNT) : TRAFFIC_COUNT;
+  for (let i = trafficLimit; i < trafficCars.length; i++) trafficCars[i].group.visible = false;
+  setDrawDistance(currentAA === "ultra");
+  rain.geometry.setDrawRange(0, enabled ? Math.floor(rain.geometry.attributes.position.count / 4) : rain.geometry.attributes.position.count);
+  ripGeo.instanceCount = enabled ? Math.min(250, ripGeo.attributes.seed.count) : ripGeo.attributes.seed.count;
+  rainPuddles.count = enabled ? Math.min(300, rainPuddleList.length) : rainPuddleList.length;
+  scene.fog.near = raining ? 45 : enabled ? 75 : nightMode ? 100 : 130;
+  scene.fog.far = raining ? (enabled ? 160 : 220) : enabled ? (nightMode ? 180 : 210) : (nightMode ? 260 : 300);
+  puddleMat.uniforms.uFogNear.value = scene.fog.near;
+  puddleMat.uniforms.uFogFar.value = scene.fog.far;
+  settingsPanel.querySelectorAll("[data-phone]").forEach(button => {
+    button.classList.toggle("active", (button.dataset.phone === "on") === enabled);
+  });
+}
+settingsPanel.querySelectorAll("[data-phone]").forEach(button => {
+  button.onclick = () => setPhoneMode(button.dataset.phone === "on");
+});
+settingsPanel.querySelectorAll("[data-phone]").forEach(button => {
+  button.classList.toggle("active", (button.dataset.phone === "on") === phoneCompatibility);
+});
 document.getElementById("settingsBtn").onclick = () => { settingsPanel.hidden = false; };
 for (const id of ["settingsClose", "settingsDone"]) document.getElementById(id).onclick = () => { settingsPanel.hidden = true; };
 settingsPanel.onclick = e => { if (e.target === settingsPanel) settingsPanel.hidden = true; };
@@ -2675,10 +2743,10 @@ function applyWeather() {
   sun.intensity *= 0.3;
   scene.fog.color.set(nightMode ? 0x11151d : 0x8f9aa6);
   scene.fog.near = 45;
-  scene.fog.far = 220;
+  scene.fog.far = phoneCompatibility ? 160 : 220;
   puddleMat.uniforms.uFogColor.value.copy(scene.fog.color);
   puddleMat.uniforms.uFogNear.value = 45;
-  puddleMat.uniforms.uFogFar.value = 220;
+  puddleMat.uniforms.uFogFar.value = phoneCompatibility ? 160 : 220;
 }
 document.getElementById("rainBtn").addEventListener("click", e => {
   raining = !raining;
@@ -2744,16 +2812,18 @@ scene.add(blades);
 // draw distance for grass and sun shadows
 let shadowDist = 90;
 function setDrawDistance(ultra) {
-  grassU.range.value = ultra ? 100 : 40;
+  grassU.range.value = phoneCompatibility ? 28 : ultra ? 100 : 40;
   bladeGeo.instanceCount = ultra ? (isMobile ? 24000 : 62000) : (isMobile ? 4000 : 10000);
-  const half = ultra ? 140 : 55;
-  shadowDist = ultra ? 250 : 90;
-  Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, far: ultra ? 550 : 220 });
+  if (phoneCompatibility) bladeGeo.instanceCount = Math.min(800, bladeGeo.attributes.seed.count);
+  const half = phoneCompatibility ? 45 : ultra ? 140 : 55;
+  shadowDist = phoneCompatibility ? 70 : ultra ? 250 : 90;
+  Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, far: phoneCompatibility ? 160 : ultra ? 550 : 220 });
   sun.shadow.camera.updateProjectionMatrix();
-  sun.shadow.normalBias = ultra ? 0.06 : 0.03;
+  sun.shadow.normalBias = phoneCompatibility ? 0.04 : ultra ? 0.06 : 0.03;
 }
 setDrawDistance(currentAA === "ultra");
 for (const b of settingsPanel.querySelectorAll("[data-aa]")) b.addEventListener("click", () => setDrawDistance(b.dataset.aa === "ultra"));
+setPhoneMode(phoneCompatibility);
 
 for (const mat of [leaf, leafDark, leafLight]) {
   mat.onBeforeCompile = shader => {
@@ -2849,8 +2919,8 @@ function applyDayNight() {
     nightBtn.classList.add("active");
     nightBtn.textContent = "DAY";
     scene.fog.color.set(0x141a28);
-    scene.fog.near = 100;
-    scene.fog.far = 260;
+    scene.fog.near = phoneCompatibility ? 75 : 100;
+    scene.fog.far = phoneCompatibility ? 180 : 260;
     hemi.intensity = 0.34;
     hemi.color.set(0x243458);
     hemi.groundColor.set(0x4a3420);
@@ -2898,8 +2968,8 @@ function applyDayNight() {
     nightBtn.classList.remove("active");
     nightBtn.textContent = "NIGHT";
     scene.fog.color.set(0xbdd0e4);
-    scene.fog.near = 130;
-    scene.fog.far = 300;
+    scene.fog.near = phoneCompatibility ? 75 : 130;
+    scene.fog.far = phoneCompatibility ? 210 : 300;
     hemi.intensity = 0.55;
     hemi.color.set(0xc8dcff);
     hemi.groundColor.set(0x8a7d68);
@@ -3821,7 +3891,7 @@ renderer.setAnimationLoop(now => {
 
   // Live puddle reflection (half-res; every other frame on mobile)
   reflectionFrame++;
-  if (!isMobile || (reflectionFrame & 1) === 0) updateReflection();
+  if (phoneCompatibility ? ((reflectionFrame & 3) === 0) : (!isMobile || (reflectionFrame & 1) === 0)) updateReflection();
 
   composer.render();
 });
